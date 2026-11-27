@@ -347,23 +347,62 @@ x = (a + b) * c;      t1 = a + b
 * Cada instrução é um dicionário `{op, destino, arg1, arg2}`: o assembly lê
   os campos direto, sem precisar quebrar texto. `formatar()` só monta o
   texto para mostrar.
-* **Temporários** (estratégia ingênua): `novo_temporario()` dá `t1`, `t2`...
-  Como nenhum temporário passa de um comando para o outro, a contagem volta
-  para `t1` a cada comando. Assim os exemplos usam no máximo 5, e o RISC-V
-  tem 7 (`t0`–`t6`).
+* **Temporários** (estratégia ingênua): `novo_temporario()` é só um contador
+  que dá `t1`, `t2`, `t3`... e nunca repete um nome.
+* **Menos unário**: `-x` vira `t1 = 0 - x`, então o assembly não precisa de
+  um caso só para ele.
 * **Funções** viram um rótulo com o nome delas, que leva a lista de
-  parâmetros (em ordem, para irem para `a0`, `a1`...) e de variáveis locais
-  (que vão para a pilha, o que permite recursão). As funções vêm primeiro e
-  o programa principal fica depois do rótulo `main:`. Se a função não
-  termina com `return`, o gerador coloca um.
-* **Chamadas**: todos os argumentos são calculados antes dos `param`, para
+  parâmetros e de variáveis locais (que vão para a pilha, o que permite
+  recursão). Se a função não termina com `return`, o gerador coloca um.
+* **Ordem**: o programa principal vem primeiro (rótulo `main:`) e termina
+  com a instrução `fim`; as funções vêm depois. Assim o assembly começa
+  direto pelo main e nunca entra numa função sem ela ser chamada.
+* **Chamadas**: cada `param` leva a posição do argumento (0, 1, 2...), que
+  no assembly vira o registrador `a0`, `a1`, `a2`... Todos os argumentos são
+  calculados antes dos `param`, para
   os `param` de `soma(3, dobro(4))` não se misturarem com os de `dobro`.
-* **Sombreamento**: o TAC não tem `{ }`. Quando um bloco ou função cria uma
-  variável com o nome de outra que já existe fora, a nova ganha um sufixo
-  (`x_1`), para as duas não virarem a mesma no assembly.
 * `&&` e `||` são contas normais (sem curto-circuito).
+* Versão simples, para apresentação: o TAC não renomeia variáveis
+  sombreadas (um `x` declarado dentro de um bloco usa o mesmo nome do `x`
+  de fora).
 
 ```bash
 uv run tac
 uv run tac examples/semantica.mini
+```
+
+## 12. Assembly RISC-V (RARS)
+
+O `gerador_riscv.py` lê o TAC de cima para baixo e troca **cada instrução
+TAC por um bloco fixo de assembly** (um `if` por tipo de instrução, função
+`traduzir()`). Sempre: carrega os operandos em `t0`/`t1`, faz a conta e
+guarda o resultado de volta na memória.
+
+| TAC                    | Assembly                                   | Linhas |
+| ---------------------- | ------------------------------------------ | ------ |
+| `x = y`                | `lw t0, y` / `sw t0, x`                    | 2 |
+| `t1 = a + b`           | `lw t0, a` / `lw t1, b` / `add t0, t0, t1` / `sw` | 4 |
+| `t1 = a <= b`          | `lw` / `lw` / `slt` / `xori` / `sw`        | 5 |
+| `ifFalse t1 goto L1`   | `lw t0, t1` / `beqz t0, L1`                | 2 |
+| `goto L1`              | `j L1`                                     | 1 |
+| `param x`              | `lw a0, x` (2º param em `a1`...)           | 1 |
+| `t1 = call f, n`       | `jal f_f` / `sw a0, t1`                    | 2 |
+| `return x`             | `lw a0, x` / `lw ra` / `addi sp` / `ret`   | 4 |
+| `fim`                  | `li a7, 10` / `ecall` (encerra o programa) | 2 |
+| `print x`              | `lw a0` / `li a7, 1` / `ecall` + pular linha (3) | 6 |
+| `f:` (início de função) | `addi sp` / `sw ra` / um `sw` por parâmetro | 2 + n |
+
+* Variáveis do programa principal ficam em `.data` (`v_x`); as de uma
+  função (parâmetros, locais e temporários) ficam na pilha: `0(sp)` guarda
+  o `ra`, `4(sp)` a 1ª variável, `8(sp)` a 2ª... Cada chamada ganha o seu
+  pedaço da pilha, por isso a recursão (`fib`) funciona.
+* As contas e comparações ficam numa tabela só (`OPERACOES`): operador →
+  instruções. O RISC-V só tem `slt` ("menor que"), então `>`, `<=`, `>=`,
+  `==` e `!=` são montados a partir dele (ou de `sub` + teste de zero).
+* Constantes usam `li` em vez de `lw`.
+* Não traduz `decim`, `texto` fora de `mostrar("...")` nem `^`: nesses
+  casos avisa a linha e não gera o `.asm`.
+
+```bash
+uv run riscv examples/fibonacci.mini
 ```

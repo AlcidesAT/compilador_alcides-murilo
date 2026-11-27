@@ -18,6 +18,11 @@ escopos) e verifica declarações, escopos e tipos.
 **Código Intermediário (TAC)**: transforma a árvore numa lista de
 instruções simples de três endereços (`t1 = a + b`).
 
+**Geração de Assembly RISC-V (RARS)**: traduz o TAC para assembly RISC-V
+(RV32IM) que roda no simulador [RARS](https://github.com/TheThirdOne/rars).
+O exemplo `examples/fibonacci.mini` mostra a sequência de Fibonacci com loop
+e com recursão.
+
 O relatório com as decisões de projeto está em [`RELATORIO.md`](RELATORIO.md).
 
 ## Requisitos
@@ -39,6 +44,7 @@ uv run lexico
 uv run sintatico
 uv run semantico
 uv run tac
+uv run riscv
 ```
 
 Para analisar um arquivo específico:
@@ -46,7 +52,32 @@ Para analisar um arquivo específico:
 ```bash
 uv run semantico examples/semantica.mini
 uv run tac examples/funcoes.mini
+uv run riscv examples/fibonacci.mini
 ```
+
+### Rodando no RARS
+
+`uv run riscv arquivo.mini` imprime o assembly e salva `arquivo.asm` ao lado
+do `.mini`. No RARS: **File → Open** no `.asm`, **Run → Assemble** (F3) e
+**Run → Go** (F5); a saída aparece na aba *Run I/O*. Também dá para rodar
+pelo terminal: `java -jar rars.jar nc examples/fibonacci.asm`.
+
+Como o código é organizado (cada instrução do TAC vira um número fixo de linhas de
+assembly, de 1 a 6):
+
+- o programa principal vem primeiro e termina com a chamada de sistema
+  `Exit`; as funções ficam depois dele;
+- variáveis do programa principal ficam na seção `.data` (`v_nome`);
+- parâmetros, variáveis locais e temporários de funções ficam na pilha, no
+  frame da função (por isso a recursão funciona);
+- argumentos vão em `a0`, `a1`... e o valor de retorno volta em `a0`;
+- `mostrar` usa as chamadas de sistema do RARS (`PrintInt`, `PrintString`)
+  e pula linha depois; booleanos aparecem como `1`/`0`.
+
+Limitação: o gerador não traduz `decim` (precisaria dos registradores de
+ponto flutuante), `texto` fora de um `mostrar("...")` direto nem `^` (o
+RISC-V não tem instrução de potência). Nesses casos ele avisa a linha e
+não gera o `.asm`.
 
 Cada etapa roda as anteriores internamente: o sintático roda o léxico, e o
 semântico roda o léxico + sintático. A análise semântica só acontece se o
@@ -67,7 +98,8 @@ analisador_sintatico.py  gramática (BNF em comentário), uma função por regra
 analisador_semantico.py  tabela de símbolos (pilha de escopos), verificação
                           de tipos e a CLI (main())
 gerador_tac.py           gera o código de três endereços (TAC) e a CLI (main())
-pyproject.toml           projeto do uv: define os comandos lexico, sintatico, semantico e tac
+gerador_riscv.py         traduz o TAC para assembly RISC-V (RARS) e a CLI (main())
+pyproject.toml           projeto do uv: define os comandos lexico, sintatico, semantico, tac e riscv
 .python-version          versão do Python que o uv usa
 uv.lock                  arquivo gerado pelo uv (não editar à mão)
 examples/
@@ -77,6 +109,8 @@ examples/
   controle.mini         estruturas de controle (caso_isso / se_nao_isso / loop)
   com_erros.mini        programa com os três tipos de erro léxico propositais
   erros_sintaticos.mini programa lexicamente válido, mas com um erro de sintaxe proposital
+  fibonacci.mini        sequência de Fibonacci (loop e recursão), para gerar assembly
+  fibonacci.asm         assembly RISC-V gerado a partir do fibonacci.mini (abre no RARS)
   precedencia.mini      expressões que mostram a precedência/associatividade dos operadores
   semantica.mini        programa válido: escopos, sombreamento, recursão, conversão int -> decim
   erros_semanticos.mini programa correto na sintaxe, mas com erros semânticos propositais
