@@ -1,22 +1,21 @@
 #Gerador de assembly RISC-V (para o simulador RARS)
 
-#Le o TAC de cima para baixo e troca CADA instrucao por um bloco fixo de
-#assembly. O padrao e sempre: carregar os valores em t0 e t1, fazer a
-#conta e guardar o resultado de volta na memoria.
+#Le o TAC linha por linha e troca CADA linha por um bloco fixo de assembly.
+#O padrao e sempre: carregar os valores em t0 e t1, fazer a conta e guardar
+#o resultado de volta na memoria.
 
-#Onde as variaveis ficam:
-#    programa principal -> secao .data (x vira v_x)
-#    dentro de funcao   -> na pilha: 0(sp) = ra, 4(sp) = 1a variavel, 8(sp) = 2a...
-#                          cada chamada tem o seu espaco, por isso a recursao funciona
+#Toda variavel fica na PILHA. Cada funcao (o main tambem) reserva 400 bytes
+#quando comeca: 0(sp) = ra (endereco de volta), 4(sp) = 1a variavel,
+#8(sp) = 2a... Cada chamada tem o seu espaco, por isso a recursao funciona.
 
 import sys
 from pathlib import Path
 from gerador_tac import gerar_tac, ler_arvore
 
-texto = []      # linhas do codigo (.text)
-dados = []      # variaveis e textos (.data)
-pilha = {}      # variavel da funcao atual -> posicao na pilha (vazio no main)
-tamanho = 0     # tamanho do espaco da funcao atual na pilha
+codigo = []     # linhas do assembly (.text)
+textos = []     # textos do mostrar("...") (.data)
+pilha = {}      # variavel da funcao atual -> lugar na pilha
+argumento = 0   # proximo registrador de argumento: a0, a1, a2...
 
 # operador -> instrucoes. Os valores ja estao em t0 e t1; o resultado fica em t0.
 OPERACOES = {
@@ -36,16 +35,14 @@ OPERACOES = {
 
 
 def emitir(linha):
-    texto.append("    " + linha)
+    codigo.append("    " + linha)
 
 
-def endereco(nome):
-    #Variavel da funcao: posicao na pilha. Senao: v_nome em .data.
-    if nome in pilha:
-        return f"{pilha[nome]}(sp)"
-    if f"v_{nome}: .word 0" not in dados:
-        dados.append(f"v_{nome}: .word 0")
-    return f"v_{nome}"
+def lugar(nome):
+    #Lugar da variavel na pilha. Na primeira vez ela ganha o proximo livre.
+    if nome not in pilha:
+        pilha[nome] = 4 * (len(pilha) + 1)       # 4(sp), 8(sp)... (0(sp) e do ra)
+    return f"{pilha[nome]}(sp)"
 
 
 def carregar(registrador, valor):
@@ -53,100 +50,93 @@ def carregar(registrador, valor):
     if valor.isdigit():
         emitir(f"li   {registrador}, {valor}")
     else:
-        emitir(f"lw   {registrador}, {endereco(valor)}")
+        emitir(f"lw   {registrador}, {lugar(valor)}")
 
 
-def guardar(registrador, nome):
-    #sw (store word). Em .data o RARS usa o t2 para calcular o endereco.
-    auxiliar = "" if nome in pilha else ", t2"
-    emitir(f"sw   {registrador}, {endereco(nome)}{auxiliar}")
+def traduzir(linha):
+    #Uma linha do TAC -> um bloco fixo de assembly.
+    global pilha, argumento
+    p = linha.split()                            # "t1 = a + b" -> ["t1", "=", "a", "+", "b"]
 
+    if p[0].endswith(":"):                       # L1:
+        codigo.append(p[0])
 
-def traduzir(i):
-    #Uma instrucao do TAC -> um bloco fixo de assembly.
-    global pilha, tamanho
-    op, destino, arg1, arg2 = i["op"], i["destino"], i["arg1"], i["arg2"]
+    elif len(p) > 1 and p[1] == "=":             # x = ...
+        if p[2] == "call":                       # t1 = call fib, 1  (o [:-1] tira a virgula)
+            emitir(f"jal  {p[3][:-1]}")          # pula para a funcao; o resultado volta em a0
+            argumento = 0
+            emitir(f"sw   a0, {lugar(p[0])}")
+        else:                                    # x = y   ou   t1 = a + b
+            carregar("t0", p[2])
+            if len(p) == 5:                      # tem conta: o 2o valor vai em t1
+                carregar("t1", p[4])
+                for instrucao in OPERACOES[p[3]]:
+                    emitir(instrucao)
+            emitir(f"sw   t0, {lugar(p[0])}")
 
-    if op == "rotulo":                       # L1:
-        texto.append(f"{destino}:")
+    elif p[0] == "funcao":                       # funcao fib n:  reserva o espaco na pilha
+        pilha = {}
+        codigo.append(f"\n{p[1]}:")
+        emitir("addi sp, sp, -400")
+        emitir("sw   ra, 0(sp)")
+        for n, parametro in enumerate(p[2:]):    # os parametros chegam em a0, a1...
+            emitir(f"sw   a{n}, {lugar(parametro)}")
 
-    elif op == "=":                          # x = y
-        carregar("t0", arg1)
-        guardar("t0", destino)
+    elif p[0] == "param":                        # param x  ->  a0 (1o), a1 (2o)...
+        carregar(f"a{argumento}", p[1])
+        argumento = argumento + 1
 
-    elif op == "goto":                       # goto L1
-        emitir(f"j    {arg1}")
+    elif p[0] == "return":                       # resultado em a0, devolve a pilha e volta
+        carregar("a0", p[1])
+        emitir("lw   ra, 0(sp)")
+        emitir("addi sp, sp, 400")
+        emitir("ret")
 
-    elif op == "ifFalse":                    # ifFalse x goto L1  (pula se x == 0)
-        carregar("t0", arg1)
-        emitir(f"beqz t0, {arg2}")
+    elif p[0] == "ifFalse":                      # ifFalse x goto L1  (pula se x == 0)
+        carregar("t0", p[1])
+        emitir(f"beqz t0, {p[3]}")
 
-    elif op == "print":                      # ecall: a0 = valor, a7 = servico
-        if arg1[0] in "\"'":                 # texto: servico 4
-            rotulo = f"str_{len(dados)}"
-            dados.append(f'{rotulo}: .asciz "{arg1[1:-1]}"')
+    elif p[0] == "goto":                         # goto L1
+        emitir(f"j    {p[1]}")
+
+    elif p[0] == "print":                        # ecall: a0 = valor, a7 = servico
+        valor = linha.strip()[6:]                # o que vem depois de "print "
+        if valor[0] in "\"'":                    # texto: servico 4
+            rotulo = f"texto{len(textos) + 1}"
+            textos.append(f'{rotulo}: .asciz "{valor[1:-1]}"')
             emitir(f"la   a0, {rotulo}")
             emitir("li   a7, 4")
-        else:                                # numero: servico 1
-            carregar("a0", arg1)
+        else:                                    # numero: servico 1
+            carregar("a0", valor)
             emitir("li   a7, 1")
         emitir("ecall")
-        emitir("li   a0, 10")                # pula linha: caractere 10 ('\n'), servico 11
+        emitir("li   a0, 10")                    # pula linha: caractere 10 ('\n'), servico 11
         emitir("li   a7, 11")
         emitir("ecall")
 
-    elif op == "fim":                        # fim do programa: servico 10
+    elif p[0] == "fim":                          # fim do programa: servico 10
         emitir("li   a7, 10")
         emitir("ecall")
 
-    elif op == "funcao":                     # fib:  reserva o espaco na pilha
-        variaveis = arg1 + arg2              # parametros + locais
-        pilha = {nome: 4 * (n + 1) for n, nome in enumerate(variaveis)}
-        tamanho = 4 * (len(variaveis) + 1)   # +1 para guardar o ra
-        texto.append(f"\nf_{destino}:")
-        emitir(f"addi sp, sp, -{tamanho}")
-        emitir("sw   ra, 0(sp)")
-        for n, parametro in enumerate(arg1):     # a0, a1... vao para a pilha
-            emitir(f"sw   a{n}, {pilha[parametro]}(sp)")
-
-    elif op == "param":                      # param x  ->  a0 (1o), a1 (2o)...
-        carregar(f"a{arg2}", arg1)
-
-    elif op == "call":                       # pula para a funcao; o resultado volta em a0
-        emitir(f"jal  f_{arg1}")
-        guardar("a0", destino)
-
-    elif op == "return":                     # resultado em a0, devolve a pilha e volta
-        if arg1:
-            carregar("a0", arg1)
-        emitir("lw   ra, 0(sp)")
-        emitir(f"addi sp, sp, {tamanho}")
-        emitir("ret")
-
-    else:                                    # t1 = a + b
-        carregar("t0", arg1)
-        carregar("t1", arg2)
-        for linha in OPERACOES[op]:
-            emitir(linha)
-        guardar("t0", destino)
-
 
 def gerar_riscv(arvore):
-    global texto, dados, pilha
-    texto, dados, pilha = [], [], {}
-    for instrucao in gerar_tac(arvore):
-        traduzir(instrucao)
-    return "\n".join([".data"] + dados + ["", ".text"] + texto) + "\n"
+    global codigo, textos
+    codigo, textos = [], []
+    for linha in gerar_tac(arvore):
+        traduzir(linha)
+    return "\n".join([".data"] + textos + ["", ".text"] + codigo) + "\n"
 
 
-def suportado(no, pai=None):
-    #O gerador nao traduz decim, texto (fora do mostrar) nem ^.
+def suportado(no):
+    #O assembly so trabalha com int e bool: recusa decim, texto e ^
+    #(o unico texto aceito e o mostrar("...") direto).
+    if no["tipo"] == "MOSTRAR" and no["filhos"][0]["tipo"] == "STRING":
+        return True
     valor = str(no["valor"])
-    if (no["tipo"] == "FLOAT" or valor.startswith(("decim ", "texto ")) or valor == "^"
-            or (no["tipo"] == "STRING" and pai["tipo"] != "MOSTRAR")):
+    if no["tipo"] in ["FLOAT", "STRING"] or valor == "^" or valor.startswith(("decim ", "texto ")):
         print(f"assembly nao gerado: a linha {no['linha']} usa decim, texto ou ^")
         return False
-    return all(suportado(filho, no) for filho in no["filhos"])
+    return all(suportado(filho) for filho in no["filhos"])
 
 
 def main():

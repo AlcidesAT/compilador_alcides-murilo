@@ -62,22 +62,22 @@ do `.mini`. No RARS: **File → Open** no `.asm`, **Run → Assemble** (F3) e
 **Run → Go** (F5); a saída aparece na aba *Run I/O*. Também dá para rodar
 pelo terminal: `java -jar rars.jar nc examples/fibonacci.asm`.
 
-Como o código é organizado (cada instrução do TAC vira um número fixo de linhas de
-assembly, de 1 a 6):
+Como o código é organizado (cada linha do TAC vira um bloco fixo de assembly):
 
-- o programa principal vem primeiro e termina com a chamada de sistema
-  `Exit`; as funções ficam depois dele;
-- variáveis do programa principal ficam na seção `.data` (`v_nome`);
-- parâmetros, variáveis locais e temporários de funções ficam na pilha, no
-  frame da função (por isso a recursão funciona);
+- o programa principal (`main`) vem primeiro e termina com a chamada de
+  sistema `Exit`; as funções ficam depois dele;
+- todas as variáveis ficam na pilha: cada função (o `main` também) reserva
+  400 bytes quando começa, e cada chamada ganha o seu espaço (por isso a
+  recursão funciona);
 - argumentos vão em `a0`, `a1`... e o valor de retorno volta em `a0`;
 - `mostrar` usa as chamadas de sistema do RARS (`PrintInt`, `PrintString`)
   e pula linha depois; booleanos aparecem como `1`/`0`.
 
-Limitação: o gerador não traduz `decim` (precisaria dos registradores de
+Limitações: o gerador não traduz `decim` (precisaria dos registradores de
 ponto flutuante), `texto` fora de um `mostrar("...")` direto nem `^` (o
-RISC-V não tem instrução de potência). Nesses casos ele avisa a linha e
-não gera o `.asm`.
+RISC-V não tem instrução de potência); nesses casos ele avisa a linha e
+não gera o `.asm`. Além disso, uma função só enxerga os próprios
+parâmetros e variáveis (não as do programa principal).
 
 Cada etapa roda as anteriores internamente: o sintático roda o léxico, e o
 semântico roda o léxico + sintático. A análise semântica só acontece se o
