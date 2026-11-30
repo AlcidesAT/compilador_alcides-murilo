@@ -281,7 +281,8 @@ decimal.
 
 * variável ou função não declarada;
 * nome repetido no mesmo escopo (variável, parâmetro ou função);
-* nome reservado para os temporários do TAC (`t1`, `t2`...);
+* nome reservado do compilador: `main` (o programa principal) e `t1`,
+  `t2`... (temporários do TAC);
 * tipos incompatíveis em contas, comparações, declarações e atribuições;
 * variável ou parâmetro do tipo `void`;
 * chamada com quantidade ou tipo de argumento errado;
@@ -352,10 +353,10 @@ x = (a + b) * c;      t1 = a + b
   dá `t1`, `t2`, `t3`... e nunca repete um nome. Esses nomes são reservados:
   o semântico não deixa declarar uma variável `t1`, que se misturaria com o
   temporário.
-* **Ordem**: primeiro o programa principal (`funcao main`), que termina com
-  `fim`; depois as funções. Assim o assembly começa pelo main e nunca entra
-  numa função sem ela ser chamada. Se uma função não termina com `return`,
-  o gerador coloca um `return 0`.
+* **Ordem**: primeiro o programa principal (`funcao main`, por isso `main`
+  é um nome reservado), que termina com `fim`; depois as funções. Assim o
+  assembly começa pelo main e nunca entra numa função sem ela ser chamada.
+  Se uma função não termina com `return`, o gerador coloca um `return 0`.
 * **Chamadas**: todos os argumentos são calculados antes dos `param`, para
   os `param` de `soma(3, dobro(4))` não se misturarem com os de `dobro`.
 * `&&` e `||` são contas normais (sem curto-circuito).
@@ -405,6 +406,9 @@ em `t0`/`t1`, faz a conta e guarda o resultado de volta na memória.
   casos avisa a linha e não gera o `.asm`.
 * Uma função só enxerga os próprios parâmetros e variáveis: usar dentro
   dela uma variável do programa principal não funciona no assembly.
+* O nome de uma função vira um rótulo no assembly, então ela não pode se
+  chamar como um rótulo do gerador (`L1`, `texto1`...) nem como um
+  registrador ou instrução (`a0`, `add`...).
 
 ```bash
 uv run riscv examples/fibonacci.mini

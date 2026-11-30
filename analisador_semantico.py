@@ -9,7 +9,7 @@
 #O que e verificado:
 #  - nome usado sem ser declarado        mostrar(z);
 #  - nome declarado duas vezes           int x = 5;  int x = 10;
-#  - nome reservado do TAC               int t1 = 5;  (t1, t2... sao temporarios)
+#  - nome reservado (main, t1, t2...)    int t1 = 5;   void main() { }
 #  - tipos nas contas e comparacoes      3 + sim
 #  - tipo do valor guardado              int n = sim;
 #  - argumentos da funcao                soma(3);  (soma precisa de 2)
@@ -114,8 +114,8 @@ def nome_do_escopo():
 
 def declarar(nome, categoria, tipo, linha, parametros=None):
     #Anota um nome NOVO na ultima caixinha. Erro se ele ja estiver nela.
-    if nome[0] == "t" and nome[1:].isdigit():    # t1, t2, t3...
-        erro(linha, f"'{nome}' e reservado para os temporarios do TAC (t1, t2...)")
+    if nome == "main" or (nome[0] == "t" and nome[1:].isdigit()):    # main, t1, t2...
+        erro(linha, f"'{nome}' e um nome reservado do compilador (main, t1, t2...)")
     escopo_atual = escopos[-1]
     if nome in escopo_atual:
         linha_anterior = escopo_atual[nome]["linha"]

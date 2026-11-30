@@ -77,7 +77,9 @@ Limitações: o gerador não traduz `decim` (precisaria dos registradores de
 ponto flutuante), `texto` fora de um `mostrar("...")` direto nem `^` (o
 RISC-V não tem instrução de potência); nesses casos ele avisa a linha e
 não gera o `.asm`. Além disso, uma função só enxerga os próprios
-parâmetros e variáveis (não as do programa principal).
+parâmetros e variáveis (não as do programa principal) e não pode ter o
+nome de um rótulo do gerador (`L1`, `texto1`...) nem de um registrador ou
+instrução (`a0`, `add`...).
 
 Cada etapa roda as anteriores internamente: o sintático roda o léxico, e o
 semântico roda o léxico + sintático. A análise semântica só acontece se o

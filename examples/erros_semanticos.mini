@@ -16,6 +16,7 @@ int x = 10;                 // ERRO: 'x' ja declarado neste escopo
 int b = x + z;              // ERRO: 'z' nao declarada
 w = 3;                      // ERRO: 'w' nao declarada
 int t1 = 5;                 // ERRO: t1 e reservado (temporario do TAC)
+void main() { }             // ERRO: main e reservado (programa principal)
 
 // --- tipos incompativeis ---
 int n = sim;                // ERRO: int <- bool
