@@ -281,6 +281,7 @@ decimal.
 
 * variável ou função não declarada;
 * nome repetido no mesmo escopo (variável, parâmetro ou função);
+* nome reservado para os temporários do TAC (`t1`, `t2`...);
 * tipos incompatíveis em contas, comparações, declarações e atribuições;
 * variável ou parâmetro do tipo `void`;
 * chamada com quantidade ou tipo de argumento errado;
@@ -348,7 +349,9 @@ x = (a + b) * c;      t1 = a + b
 * Cada instrução é **uma linha de texto**, igual aparece na tela; o
   gerador de assembly lê essas mesmas linhas.
 * **Temporários** (estratégia ingênua): `nova_conta()` usa um contador que
-  dá `t1`, `t2`, `t3`... e nunca repete um nome.
+  dá `t1`, `t2`, `t3`... e nunca repete um nome. Esses nomes são reservados:
+  o semântico não deixa declarar uma variável `t1`, que se misturaria com o
+  temporário.
 * **Ordem**: primeiro o programa principal (`funcao main`), que termina com
   `fim`; depois as funções. Assim o assembly começa pelo main e nunca entra
   numa função sem ela ser chamada. Se uma função não termina com `return`,
