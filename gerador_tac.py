@@ -70,7 +70,7 @@ def gerar_comando(no):
 
     elif tipo == "SE":                           # ifFalse c goto L1 / A / goto L2 / L1: / B / L2:
         senao = novo_rotulo()
-        emitir(f"ifFalse {gerar_expressao(no['filhos'][0])} goto {senao}")
+        emitir(f"ifFalse {gerar_condicao(no['filhos'][0])} goto {senao}")
         gerar_bloco(no["filhos"][1])
         if len(no["filhos"]) == 3:               # com se_nao_isso
             fim = novo_rotulo()
@@ -84,7 +84,7 @@ def gerar_comando(no):
     elif tipo == "LOOP":                         # L1: / ifFalse c goto L2 / A / goto L1 / L2:
         inicio, fim = novo_rotulo(), novo_rotulo()
         emitir(f"{inicio}:")
-        emitir(f"ifFalse {gerar_expressao(no['filhos'][0])} goto {fim}")
+        emitir(f"ifFalse {gerar_condicao(no['filhos'][0])} goto {fim}")
         gerar_bloco(no["filhos"][1])
         emitir(f"goto {inicio}")
         emitir(f"{fim}:")
@@ -128,6 +128,13 @@ def gerar_expressao(no):
         return "1" if no["valor"] == "sim" else "0"
 
     return no["valor"]                           # x, 5, "oi"
+
+
+def gerar_condicao(no):
+    #Condicao sempre vira comparacao (no assembly e um desvio so: bge):  a < b  /  ativo -> ativo != 0
+    if no["valor"] in ["<", ">", "<=", ">=", "==", "!="]:
+        return f"{gerar_expressao(no['filhos'][0])} {no['valor']} {gerar_expressao(no['filhos'][1])}"
+    return f"{gerar_expressao(no)} != 0"
 
 
 # ------------------- rodar e mostrar -------------------

@@ -62,13 +62,19 @@ do `.mini`. No RARS: **File → Open** no `.asm`, **Run → Assemble** (F3) e
 **Run → Go** (F5); a saída aparece na aba *Run I/O*. Também dá para rodar
 pelo terminal: `java -jar rars.jar nc examples/fibonacci.asm`.
 
-Como o código é organizado (cada linha do TAC vira um bloco fixo de assembly):
+Como o código é organizado (cada linha do TAC vira um bloco fixo de
+assembly, no estilo dos exercícios de aula):
 
 - o programa principal (`main`) vem primeiro e termina com a chamada de
   sistema `Exit`; as funções ficam depois dele;
-- todas as variáveis ficam na pilha: cada função (o `main` também) reserva
-  400 bytes quando começa, e cada chamada ganha o seu espaço (por isso a
-  recursão funciona);
+- as variáveis do programa principal ficam no `.data` com o próprio nome
+  (`x: .word 0`): lê com `lw t0, x` e grava com `la t1, x` + `sw t0, 0(t1)`.
+  Os temporários do TAC também, mas `t1` vira `temp1` (`t1` é nome de
+  registrador);
+- `caso_isso`/`loop` viram um desvio só: `i < 10` → `bge t0, t1, L2` (pula
+  quando a condição é falsa);
+- nas funções tudo fica na pilha: cada chamada reserva 400 bytes e ganha o
+  seu espaço (por isso a recursão funciona);
 - argumentos vão em `a0`, `a1`... e o valor de retorno volta em `a0`;
 - `mostrar` usa as chamadas de sistema do RARS (`PrintInt`, `PrintString`)
   e pula linha depois; booleanos aparecem como `1`/`0`.
@@ -77,9 +83,10 @@ Limitações: o gerador não traduz `decim` (precisaria dos registradores de
 ponto flutuante), `texto` fora de um `mostrar("...")` direto nem `^` (o
 RISC-V não tem instrução de potência); nesses casos ele avisa a linha e
 não gera o `.asm`. Além disso, uma função só enxerga os próprios
-parâmetros e variáveis (não as do programa principal) e não pode ter o
-nome de um rótulo do gerador (`L1`, `texto1`...) nem de um registrador ou
-instrução (`a0`, `add`...).
+parâmetros e variáveis (não as do programa principal). Funções e variáveis
+do programa principal viram rótulos no assembly, então não podem ter o
+nome de um registrador (`a0`, `sp`...) nem de um rótulo do gerador (`L1`,
+`texto1`, `temp1`...).
 
 Cada etapa roda as anteriores internamente: o sintático roda o léxico, e o
 semântico roda o léxico + sintático. A análise semântica só acontece se o

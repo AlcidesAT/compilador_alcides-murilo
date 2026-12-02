@@ -341,7 +341,7 @@ x = (a + b) * c;      t1 = a + b
 | `soma(a, b)`        | `param a` / `param b` / `t1 = call soma, 2`  |
 | `retorna x;`        | `return x` (`retorna;` vira `return 0`)      |
 | `int soma(int a, int b) {` | `funcao soma a b`                     |
-| `caso_isso`, `loop` | `ifFalse t1 goto L1`, `goto L2`, rótulos `L1:` |
+| `caso_isso`, `loop` | `ifFalse a < b goto L1` (ou `ifFalse x != 0 goto L1`), `goto L2`, rótulos `L1:` |
 | `sim` / `nao`       | `1` / `0`                                    |
 | `-x`                | `t1 = 0 - x` (o assembly não precisa de um caso só para ele) |
 
@@ -359,6 +359,10 @@ x = (a + b) * c;      t1 = a + b
   Se uma função não termina com `return`, o gerador coloca um `return 0`.
 * **Chamadas**: todos os argumentos são calculados antes dos `param`, para
   os `param` de `soma(3, dobro(4))` não se misturarem com os de `dobro`.
+* **Condições** (`gerar_condicao()`): a condição do `caso_isso` e do
+  `loop` fica inteira no desvio (`ifFalse i < 10 goto L2`), sem
+  temporário; no assembly isso vira uma instrução só (`bge`). Se não for
+  uma comparação (`ativo`, `a && b`), vira `ifFalse ativo != 0 goto L2`.
 * `&&` e `||` são contas normais (sem curto-circuito).
 * Versão simples, para apresentação: o TAC não renomeia variáveis
   sombreadas (um `x` declarado dentro de um bloco usa o mesmo nome do `x`
@@ -373,42 +377,56 @@ uv run tac examples/semantica.mini
 
 O `gerador_riscv.py` lê o TAC linha por linha, separa as palavras
 (`split()`) e troca **cada linha por um bloco fixo de assembly** (um `if`
-por tipo de instrução, função `traduzir()`). Sempre: carrega os operandos
-em `t0`/`t1`, faz a conta e guarda o resultado de volta na memória.
+por tipo de instrução, função `traduzir()`), no mesmo estilo dos
+exercícios de aula: carrega os valores em `t0`/`t1`, faz a conta em `t0` e
+guarda o resultado na variável.
 
-| TAC                    | Assembly                                   | Linhas |
+| TAC (no main)          | Assembly                                   | Linhas |
 | ---------------------- | ------------------------------------------ | ------ |
-| `x = y`                | `lw t0, y` / `sw t0, x`                    | 2 |
-| `t1 = a + b`           | `lw t0, a` / `lw t1, b` / `add t0, t0, t1` / `sw` | 4 |
-| `t1 = a <= b`          | `lw` / `lw` / `slt` / `xori` / `sw`        | 5 |
-| `ifFalse t1 goto L1`   | `lw t0, t1` / `beqz t0, L1`                | 2 |
+| `x = y`                | `lw t0, y` / `la t1, x` / `sw t0, 0(t1)`   | 3 |
+| `t1 = a + b`           | `lw t0, a` / `lw t1, b` / `add t0, t0, t1` / `la t1, temp1` / `sw t0, 0(t1)` | 5 |
+| `t1 = a <= b`          | `lw` / `lw` / `slt` / `xori` / `la` / `sw` | 6 |
+| `ifFalse a < b goto L1`| `lw t0, a` / `lw t1, b` / `bge t0, t1, L1` | 3 |
 | `goto L1`              | `j L1`                                     | 1 |
 | `param x`              | `lw a0, x` (2º param em `a1`...)           | 1 |
-| `t1 = call f, n`       | `jal f` / `sw a0, t1`                      | 2 |
+| `t1 = call f, n`       | `jal f` / `mv t0, a0` / `la t1, temp1` / `sw t0, 0(t1)` | 4 |
 | `return x`             | `lw a0, x` / `lw ra` / `addi sp` / `ret`   | 4 |
 | `fim`                  | `li a7, 10` / `ecall` (encerra o programa) | 2 |
-| `print x`              | `lw a0` / `li a7, 1` / `ecall` + pular linha (3) | 6 |
+| `print x`              | `li a7, 1` / `lw a0, x` / `ecall` + pular linha (3) | 6 |
 | `funcao f a b`         | `addi sp, sp, -400` / `sw ra` / um `sw` por parâmetro | 2 + n |
 
-* **Toda variável fica na pilha**, inclusive as do main. Cada função
-  reserva 400 bytes quando começa: `0(sp)` guarda o `ra` (endereço de
-  volta) e as variáveis ganham `4(sp)`, `8(sp)`... na ordem em que aparecem
-  (função `lugar()`). Cada chamada ganha o seu pedaço da pilha, por isso a
-  recursão (`fib`) funciona. O tamanho é fixo para não precisar contar as
-  variáveis antes (cabem 99 por função, contando os temporários).
+* **Variáveis do programa principal ficam no `.data`** com o próprio nome
+  (`x: .word 0`), igual aos exercícios: lê com `lw t0, x` e grava com
+  `la t1, x` (endereço de `x` em `t1`) + `sw t0, 0(t1)`. A função `lugar()`
+  anota cada nome novo para o `.data`. Os temporários do TAC também ficam
+  lá, mas `t1` vira `temp1`, porque `t1` já é o nome de um registrador.
+* **Nas funções tudo fica na pilha**. Cada função reserva 400 bytes quando
+  começa: `0(sp)` guarda o `ra` (endereço de volta) e as variáveis ganham
+  `4(sp)`, `8(sp)`... na ordem em que aparecem (lê com `lw t0, 4(sp)`,
+  grava com `sw t0, 4(sp)`). Cada chamada ganha o seu pedaço da pilha, por
+  isso a recursão (`fib`) funciona: se o `n` do `fib` ficasse no `.data`, a
+  chamada de dentro apagaria o `n` da chamada de fora. O tamanho é fixo
+  para não precisar contar as variáveis antes (cabem 99 por função,
+  contando os temporários).
 * Os argumentos vão em `a0`, `a1`...: o gerador conta os `param` e zera a
-  conta no `call`. O resultado volta em `a0`.
-* As contas e comparações ficam numa tabela só (`OPERACOES`): operador →
-  instruções. O RISC-V só tem `slt` ("menor que"), então `>`, `<=`, `>=`,
-  `==` e `!=` são montados a partir dele (ou de `sub` + teste de zero).
+  conta no `call`. O resultado volta em `a0` e vai para `t0`
+  (`mv t0, a0`), para ser guardado igual a uma conta.
+* As contas ficam numa tabela só (`OPERACOES`): operador → instruções. O
+  RISC-V só tem `slt` ("menor que"), então quando uma comparação é
+  guardada (`bool ok = a >= b;`) `>`, `<=`, `>=`, `==` e `!=` são montados
+  a partir dele (ou de `sub` + teste de zero).
+* Nos desvios o RISC-V já tem a comparação pronta. O `ifFalse` pula quando
+  a condição é **falsa**, então usa o desvio contrário (tabela
+  `CONTRARIO`): `<` → `bge`, `>` → `ble`, `<=` → `bgt`, `>=` → `blt`,
+  `==` → `bne`, `!=` → `beq`. Ex.: `loop (i < 10)` → `bge t0, t1, L2`.
 * Constantes usam `li` em vez de `lw`.
 * Não traduz `decim`, `texto` fora de `mostrar("...")` nem `^`: nesses
   casos avisa a linha e não gera o `.asm`.
 * Uma função só enxerga os próprios parâmetros e variáveis: usar dentro
   dela uma variável do programa principal não funciona no assembly.
-* O nome de uma função vira um rótulo no assembly, então ela não pode se
-  chamar como um rótulo do gerador (`L1`, `texto1`...) nem como um
-  registrador ou instrução (`a0`, `add`...).
+* Funções e variáveis do programa principal viram rótulos no assembly,
+  então não podem ter o nome de um registrador (`a0`, `sp`...) nem de um
+  rótulo do gerador (`L1`, `texto1`, `temp1`...).
 
 ```bash
 uv run riscv examples/fibonacci.mini
